@@ -41,7 +41,7 @@ BatchNorm, LayerNorm, GraphNorm, PairNorm and a `none` control across depths
 | `GNNPlus/layer/gcn_conv_layer.py`, `gcn_conv_layer_e.py` | Replaces hard-coded `nn.BatchNorm1d` with `build_norm(cfg.gnn.norm, ...)`. `gcn_conv_layer_e.py` is the ZINC backbone. |
 | `GNNPlus/layer/gine_conv_layer.py`, `gatedgcn_layer.py` | Same knob for the GIN+ / GatedGCN+ backbones (secondary check). |
 | `configs/gcn/zinc_norm_*.yaml` | Five example configs differing only in `gnn.norm`. |
-| `experiments/run_norm_study.py` | Generates one YAML per (norm, depth) cell, launches GraphGym with 3 seeds, writes a manifest. |
+| `experiments/run_norm_study.py` | Generates one YAML per (norm, depth) cell, launches GraphGym with the configured seeds (1 in the reported run), writes a manifest. |
 | `experiments/aggregate_norm_study.py` | Aggregates best-epoch test MAE into `summary.csv` and `summary.md`. |
 | `experiments/test_norm_smoke.py` | PyTorch-only test that the default equals upstream BatchNorm and all options are finite. |
 
@@ -85,14 +85,20 @@ dataset is reachable *before* a multi-hour sweep begins.
 
 `kaggle/run_norm_study_kaggle.ipynb` is the same pipeline adapted for Kaggle
 Notebooks (free T4 x2, ~30 GPU-hours/week, 12-hour session cap). Cell 6 runs the
-full 20-cell × 3-seed grid in one session with `EPOCHS = 50` (roughly 4–5 hours
-on T4), which fits the session limit; `--skip-existing` resumes if interrupted.
-The PDF builder is called with `--epochs 50` so the report states the budget
-that was actually used — keep `EPOCHS` identical in Cell 6 and Cell 8. The final
-cells aggregate and zip the CSV/MD/PDFs for download. Import the notebook in
-Kaggle, set Accelerator = GPU T4 x2 and Internet = On, then follow the
-in-notebook instructions. To reproduce the paper's 300-epoch setting instead,
-set `EPOCHS = 300` in both cells and allow a longer/multi-session run.
+full 20-cell grid in one session with `EPOCHS = 10` and `REPEAT = 1` (roughly
+40 minutes on T4), which fits the session limit; `--skip-existing` resumes if
+interrupted. The PDF builder is called with `--epochs 10 --repeat 1` so the
+report states the budget that was actually used — keep `EPOCHS` and `REPEAT`
+identical in Cell 6 and Cell 8. The final cells aggregate and zip the
+CSV/MD/PDFs for download. Import the notebook in Kaggle, set Accelerator =
+GPU T4 x2 and Internet = On, then follow the in-notebook instructions. To
+reproduce the paper's 300-epoch setting instead, set `EPOCHS = 300` (and a
+larger `REPEAT`) in both cells and allow a longer/multi-session run.
+
+Cell 8 also patches `docs/build_reports.py` in place: on Linux there is no
+`C:\Windows\Fonts`, so the script registers reportlab's built-in Times faces
+under the `TNR` aliases instead of opening a TTF file. The patch is idempotent
+and is re-applied each time the cell runs.
 
 Compiled PyG extensions are optional on Colab/Kaggle. If no `torch_scatter` wheel
 matches the runtime's PyTorch version, the notebook activates
@@ -119,25 +125,40 @@ edits; this compatibility patch is described here and in the layer's comment.
 
 ## 4. Reproduction commands
 
-All commands are run from the repository root.
+All commands are run from the repository root. The table below states what each
+command produces and roughly how long it takes; the numbers in the final report
+come from step 2 followed by step 3.
+
+| Step | Expected output | Approx. running time |
+| --- | --- | --- |
+| 0. `test_norm_smoke.py` | `OK` lines; default option equals upstream BatchNorm, all five options finite | seconds (CPU) |
+| 1. `main.py --cfg configs/gcn/zinc.yaml` | `results/.../test/stats.json` with a test MAE | ~minutes per run on T4 |
+| 2. `run_norm_study.py --repeat 1 --epochs 10` | 20 `(norm, depth)` cells, each a `stats.json` under `results/norm_study/`; `experiments/norm_study_manifest.json` | ~40 min on one T4 GPU |
+| 3. `aggregate_norm_study.py` | `results/norm_study_summary.csv` and `.md`, 20 rows | seconds |
+| 4. `build_reports.py --epochs 10 --repeat 1` | both course-stage PDFs; Table 3 and Figure 1 from the CSV | seconds |
+
+The committed `results/norm_study_summary.csv` is the exact file the final
+report was built from, so Table 3 / Figure 1 can be regenerated without a GPU.
+Datasets: ZINC (subset, ~12,000 graphs) is downloaded automatically by PyG on
+first use; no large data or credentials are stored in the repository.
 
 ```bash
 # 0) Sanity check of the new normalization module (CPU only, no dataset).
 python experiments/test_norm_smoke.py
 
 # 1) Reproduce the paper's original setting (unchanged default = BatchNorm).
-python main.py --cfg configs/gcn/zinc.yaml --repeat 3 seed 0
+python main.py --cfg configs/gcn/zinc.yaml --repeat 1 seed 0
 
-# 2) Run the full normalization x depth grid (20 cells x 3 seeds).
-#    --epochs 300 keeps the grid affordable; the paper uses 2000.
-python experiments/run_norm_study.py --repeat 3 --epochs 300
+# 2) Run the full normalization x depth grid (20 cells x 1 seed).
+#    This is the budget used for the reported results: 10 epochs.
+python experiments/run_norm_study.py --repeat 1 --epochs 10
 
 # 3) Aggregate into results/norm_study_summary.{csv,md}.
 python experiments/aggregate_norm_study.py
 
 # 4) (Optional) re-run key cells at the paper's full 2000 epochs.
 python experiments/run_norm_study.py --norms batch graph --depths 12 20 \
-  --epochs 2000 --repeat 3
+  --epochs 2000 --repeat 1
 
 # 5) Rebuild both report PDFs from the result CSVs.
 python docs/build_reports.py
@@ -170,7 +191,7 @@ project is `https://github.com/1589893076/CS5491-GNNPlus-NormStudy`.
 A single cell can also be run directly, e.g.:
 
 ```bash
-python main.py --cfg configs/generated/zinc_norm_graph_d20.yaml --repeat 3 seed 0
+python main.py --cfg configs/generated/zinc_norm_graph_d20.yaml --repeat 1 seed 0
 ```
 
 Results are written to
