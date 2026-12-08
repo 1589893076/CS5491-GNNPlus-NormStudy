@@ -49,8 +49,16 @@ REPEAT = 3
 REPO_URL = 'https://github.com/1589893076/CS5491-GNNPlus-NormStudy'
 
 
+# Hash printed in the final report. Normally taken from git HEAD, but can be
+# overridden with --commit so it always matches the revision actually pushed
+# to GitHub (e.g. when a file was committed through the API).
+COMMIT = None
+
+
 def git_hash():
-    """Return the short HEAD commit hash of the repository, or 'unknown'."""
+    """Return the short commit hash to print: --commit override or git HEAD."""
+    if COMMIT:
+        return COMMIT
     try:
         out = subprocess.check_output(
             ['git', 'rev-parse', '--short', 'HEAD'], cwd=str(ROOT),
@@ -719,13 +727,17 @@ def final_story(pilot, zinc):
 
 
 def main():
-    global EPOCHS, REPEAT
+    global EPOCHS, REPEAT, COMMIT
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--repeat', type=int, default=3,
                    help='Seeds per cell actually used in the ZINC sweep.')
     p.add_argument('--epochs', type=int, default=300,
                    help='Epoch budget actually used for the ZINC grid; '
-                        'printed in the report (use 50 for a Kaggle quick run).')
+                        'printed in the report (use 10 for the Kaggle run).')
+    p.add_argument('--commit', default=None,
+                   help='Commit hash to print in the final report (short or '
+                        'full). Overrides git HEAD so the PDF always cites the '
+                        'revision actually pushed to GitHub.')
     p.add_argument('--out-dir', default=None,
                    help='Write both PDFs here instead of the course stage '
                         'folders (use this on Colab so downloads are easy).')
@@ -736,6 +748,7 @@ def main():
     args = p.parse_args()
     EPOCHS = args.epochs
     REPEAT = args.repeat
+    COMMIT = args.commit
 
     pilot = read_csv(Path(args.pilot_csv) if args.pilot_csv else
                      ROOT / 'results' / 'pilot_norm_study.csv')
